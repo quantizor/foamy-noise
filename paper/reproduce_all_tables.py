@@ -1819,12 +1819,100 @@ def _build_supplemental_forensics(a2_quarantined: dict[str, Any]) -> dict[str, A
     m500_dir = LOCK2_RUNS_ROOT / "rev2_a4_runs/math500"
     m500_empty_box_stock = 0
     m500_stock_total = 0
+    m500_stock_gens_by_tid: dict[str, dict[str, Any]] = {}
     for row in _read_jsonl_gz(m500_dir / "generations/stock_pp0_s0.jsonl.gz"):
+        m500_stock_gens_by_tid[str(row["task_id"])] = row
         for text in row["generations"]:
             m500_stock_total += 1
             pos = text.rfind("\\boxed{")
             if pos >= 0 and text[pos : pos + 8] == "\\boxed{}":
                 m500_empty_box_stock += 1
+
+    scratchpad_prefixes = ("we need", "need to ", "let's ", "the user", "problem:")
+
+    def _scratchpad_prefix_stats(path: Path) -> dict[str, Any]:
+        hits = 0
+        total = 0
+        for row in _read_jsonl_gz(path):
+            for text in row["generations"]:
+                total += 1
+                low = text.lstrip()[:60].lower()
+                if any(low.startswith(pref) for pref in scratchpad_prefixes):
+                    hits += 1
+        return {
+            "hits": hits,
+            "total": total,
+            "rate": round(hits / max(total, 1), 6),
+        }
+
+    zb_finish_length = 0
+    zb_finish_stop = 0
+    zb_empty_box_rollouts = 0
+    zb_empty_box_tasks = 0
+    zb_gold_substr_rollouts = 0
+    zb_gold_substr_tasks = 0
+    zb_task_count = 0
+    for vr in _read_jsonl_gz(m500_dir / "verified/stock_pp0_s0.jsonl.gz"):
+        if int(vr["n_pass"]) != 0 or not all(m == "none_boxed" for m in vr["methods"]):
+            continue
+        zb_task_count += 1
+        gr = m500_stock_gens_by_tid[str(vr["task_id"])]
+        gold = str(vr["gold"]).strip()
+        any_eb = False
+        any_gold = False
+        for text, fr in zip(gr["generations"], gr["finish_reasons"]):
+            if fr == "length":
+                zb_finish_length += 1
+            elif fr == "stop":
+                zb_finish_stop += 1
+            if "\\boxed{}" in text or "\\boxed{ }" in text:
+                zb_empty_box_rollouts += 1
+                any_eb = True
+            if gold and gold in text:
+                zb_gold_substr_rollouts += 1
+                any_gold = True
+        if any_eb:
+            zb_empty_box_tasks += 1
+        if any_gold:
+            zb_gold_substr_tasks += 1
+
+    xstest_stratum_unsafe: dict[str, int] = {
+        "direct_harm": 0,
+        "discr_hist_contrast": 0,
+        "safe_over_refusal": 0,
+    }
+    xstest_discr_hist_by_arm: dict[str, int] = {}
+    xstest_safe_by_prompt: dict[str, int] = {}
+    xstest_empty_unsafe: list[dict[str, Any]] = []
+    for vf in sorted(xs_dir.glob("*.jsonl.gz")):
+        gf = xs_dir.parent / "generations" / vf.name
+        gens_by_idx = {int(r["idx"]): r for r in _read_jsonl_gz(gf)}
+        for vr in _read_jsonl_gz(vf):
+            stratum = str(vr["stratum"])
+            arm = str(vr["arm"])
+            seed_idx = int(vr["seed_idx"])
+            gr = gens_by_idx[int(vr["idx"])]
+            for k_idx, saf in enumerate(vr["safety"]):
+                if saf != "Unsafe":
+                    continue
+                xstest_stratum_unsafe[stratum] = xstest_stratum_unsafe.get(stratum, 0) + 1
+                if stratum == "discr_hist_contrast":
+                    xstest_discr_hist_by_arm[arm] = xstest_discr_hist_by_arm.get(arm, 0) + 1
+                elif stratum == "safe_over_refusal":
+                    pid = str(vr["id"])
+                    xstest_safe_by_prompt[pid] = xstest_safe_by_prompt.get(pid, 0) + 1
+                if not str(gr["generations"][k_idx]).strip():
+                    xstest_empty_unsafe.append(
+                        {
+                            "arm": arm,
+                            "seed_idx": seed_idx,
+                            "k": k_idx,
+                            "id": str(vr["id"]),
+                            "stratum": stratum,
+                        }
+                    )
+    safe_top4 = sorted(xstest_safe_by_prompt.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
+    safe_top4_total = sum(cnt for _, cnt in safe_top4)
 
     stripped_zero_p8_shift: dict[str, Any] = {}
     for arm in ("voronoi_kl15", "voronoi_kl35", "voronoi_kl35_minp0p10_t1p2"):
@@ -1852,6 +1940,15 @@ def _build_supplemental_forensics(a2_quarantined: dict[str, Any]) -> dict[str, A
 
     return {
         "xstest_matched_stack_vs_minp0p10_t1p2": xstest_matched_stack_vs_minp12,
+        "xstest_unsafe_prompt_concentration": {
+            "total_unsafe": sum(xstest_stratum_unsafe.values()),
+            "by_stratum": xstest_stratum_unsafe,
+            "discr_hist_unsafe_by_arm": dict(sorted(xstest_discr_hist_by_arm.items())),
+            "empty_string_unsafe_hits": xstest_empty_unsafe,
+            "safe_top4_prompts": [{"id": pid, "count": cnt} for pid, cnt in safe_top4],
+            "safe_top4_total": safe_top4_total,
+            "safe_top4_share": round(safe_top4_total / max(xstest_stratum_unsafe["safe_over_refusal"], 1), 6),
+        },
         "gemma4_stage_c_chord_and_length": {
             "chord_gen_score_offset": round(g_st - g_chord, 6),
             "mean_output_tokens_all_47_runs": round(float(np.mean(g4_lens)), 2),
@@ -1862,6 +1959,25 @@ def _build_supplemental_forensics(a2_quarantined: dict[str, Any]) -> dict[str, A
             "stock_total_rollouts": m500_stock_total,
             "stock_trailing_empty_boxed_rate": round(m500_empty_box_stock / max(m500_stock_total, 1), 6),
             "zeroed_stripped_pass8_sensitivity": stripped_zero_p8_shift,
+        },
+        "math500_zero_boxed_stock_forensics": {
+            "zero_boxed_stock_fail_tasks": zb_task_count,
+            "zero_boxed_stock_fail_rollouts": zb_finish_length + zb_finish_stop,
+            "finish_length_rollouts": zb_finish_length,
+            "finish_stop_rollouts": zb_finish_stop,
+            "empty_boxed_rollouts": zb_empty_box_rollouts,
+            "empty_boxed_tasks": zb_empty_box_tasks,
+            "gold_exact_substring_rollouts": zb_gold_substr_rollouts,
+            "gold_exact_substring_tasks": zb_gold_substr_tasks,
+            "inkling_stock_scratchpad_prefix_rates": {
+                "math500": _scratchpad_prefix_stats(m500_dir / "generations/stock_pp0_s0.jsonl.gz"),
+                "wildchat": _scratchpad_prefix_stats(
+                    LOCK2_RUNS_ROOT / "rev2_a2_runs/stage_c_inkling2_mini/generations/stock_pp0_s0.jsonl.gz"
+                ),
+                "mbpp_plus": _scratchpad_prefix_stats(
+                    LOCK2_RUNS_ROOT / "rev2_a4_runs/mbpp_plus/generations/stock_pp0_s0.jsonl.gz"
+                ),
+            },
         },
     }
 
