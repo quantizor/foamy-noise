@@ -17,3 +17,4 @@ build/
 .DS_Store
 paper/figures/
 paper/*.pdf
+!paper/main_preprint.pdf
