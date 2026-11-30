@@ -1,6 +1,8 @@
 # Foamy Noise: Constant-Radius Prefill Perturbation and Its Operating Envelope for Diverse LLM Generation
 
-**[Read the Paper (PDF)](paper/main_preprint.pdf)** · [LaTeX Source](paper/content.tex) · [Verified Numbers (SSOT)](paper/verified_numbers.json) · [Preregistered Protocols](protocols/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24687750.svg)](https://doi.org/10.5281/zenodo.24687750)
+
+**[Read the Paper (PDF)](paper/main_preprint.pdf)** · **[Zenodo Preprint & Raw Dataset (DOI)](https://doi.org/10.5281/zenodo.24687750)** · [LaTeX Source](paper/content.tex) · [Verified Numbers (SSOT)](paper/verified_numbers.json) · [Preregistered Protocols](protocols/)
 
 ## Abstract
 
@@ -58,9 +60,12 @@ uv run --extra analysis --extra dev pytest -q
 
 ### 3. Reproduce Paper Tables, Figures, and PDFs
 
-Once archived run bundles are unpacked into `runs/`, verify `paper/verified_numbers.json` byte-for-byte and regenerate the paper figures and PDFs:
+Download the 7 raw run archives (`rev2_*.tar.gz`, 1.7 GB total) and `SHA256SUMS.txt` from [Zenodo (DOI: 10.5281/zenodo.24687750)](https://doi.org/10.5281/zenodo.24687750), unpack them into `runs/`, and verify `paper/verified_numbers.json` byte-for-byte:
 
 ```bash
+mkdir -p runs
+for f in rev2_*.tar.gz; do tar -xzf "$f" -C runs/; done
+
 uv run --extra analysis python paper/reproduce_all_tables.py --check
 uv run --extra analysis python paper/make_paper_figures.py
 cd paper && tectonic -X compile main_preprint.tex && tectonic -X compile main_tmlr_blind.tex
@@ -68,15 +73,18 @@ cd paper && tectonic -X compile main_preprint.tex && tectonic -X compile main_tm
 
 ## License
 
-Released under the [MIT License](LICENSE), Copyright (c) 2026 Evan Jacobs.
+Released under the [MIT License](LICENSE), Copyright (c) 2026 Evan Jacobs. The preprint PDF and archived dataset on Zenodo are released under CC-BY-4.0.
 
 ## Citation
 
 ```bibtex
 @misc{jacobs2026foamynoise,
-  title  = {Foamy Noise: Constant-Radius Prefill Perturbation and Its Operating Envelope for Diverse LLM Generation},
-  author = {Evan Jacobs},
-  year   = {2026},
-  note   = {Preprint. Code: https://github.com/quantizor/foamy-noise}
+  title     = {Foamy Noise: Constant-Radius Prefill Perturbation and Its Operating Envelope for Diverse LLM Generation},
+  author    = {Evan Jacobs},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24687750},
+  url       = {https://doi.org/10.5281/zenodo.24687750},
+  note      = {Preprint and raw dataset. Code: https://github.com/quantizor/foamy-noise}
 }
 ```
